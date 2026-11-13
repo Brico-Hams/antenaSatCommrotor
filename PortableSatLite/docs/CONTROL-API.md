@@ -5,7 +5,7 @@ Todas las rutas aceptan GET (y POST); respuestas JSON `{"ok":1}` salvo indicaci�
 |---|---|---|
 | `/api/state` | — | estado completo (hora, GNSS, orientación, rotor, objetivo, Doppler, catálogo) |
 | `/api/passes` | — | pases de 24 h con elevación máxima ≥ 10° |
-| `/api/track` | `sat` (índice del catálogo) | inicia el seguimiento si hay TLE y referencia de norte |
+| `/api/track` | `sat` (índice del catálogo) | Inicia el seguimiento si hay TLE, hora y referencia de norte. Devuelve 400 si falta el TLE y 409 si falta la hora o el norte. Si se pierde el rumbo durante el seguimiento automático, el controlador detiene los motores y exige iniciar el seguimiento de nuevo. |
 | `/api/stop` | — | para ambos ejes y cancela el seguimiento |
 | `/api/goto` | `az`, `el` | mueve a ejes del rotor |
 | `/api/goto_true` | `az`, `el` | apunta a az/el verdaderos (409 si no hay referencia de norte) |
@@ -14,7 +14,7 @@ Todas las rutas aceptan GET (y POST); respuestas JSON `{"ok":1}` salvo indicaci�
 | `/api/decl` | `deg` | declinación magnética (E positivo) |
 | `/api/north` | `deg` o `auto` | norte manual (az verdadero del cero del rotor) / brújula |
 | `/api/time` | `unix` | hora del móvil |
-| `/api/compass_cal` | `op=start|end` | calibración hard-iron |
+| `/api/compass_cal` | `start`, `end` o `stop` (alias de `end`) en `op` | Calibración hard-iron. Devuelve 409 al terminar sin calibración activa o sin un recorrido finito y positivo en los tres ejes, 400 si la operación es desconocida y 500 si falla el guardado. Si falla el recorrido o el guardado, se conserva la calibración en uso y se puede volver a intentar. |
 | `/api/wifi` | `ssid`,`pass` | credenciales del hotspot para TLE |
 | `/api/tle_update` | — | descarga CelesTrak + AMSAT + PE0SAT (texto con el resultado) |
 | `/api/tle_upload` | cuerpo POST | TLE pegados a mano |

@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.View
 import android.widget.*
@@ -35,6 +36,9 @@ class MainActivity : Activity() {
     private lateinit var devices: LinearLayout
     private lateinit var message: TextView
     private lateinit var statusView: TextView
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeech = false
     private lateinit var guide: TextView
     private lateinit var token: EditText
     private lateinit var satellitePicker: Spinner
@@ -222,6 +226,8 @@ class MainActivity : Activity() {
             override fun onFailure(code: String) { failure(code) }
             override fun onDisconnected() {
                 latestStatus = null
+                tts?.stop()
+                pendingSpeech = false
                 main.removeCallbacks(transferTimeout); main.removeCallbacks(passQuery)
                 transfer = null; pendingTransfer = null; stopAfterTransfer = false; passJobActive = false
                 satelliteIds = emptyList()
@@ -237,6 +243,7 @@ class MainActivity : Activity() {
         text(getString(R.string.disclaimer))
         message = text(getString(R.string.disconnected)).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         statusView = text(getString(R.string.disconnected))
+        button(R.string.speak_status) { speakStatus() }
         button(R.string.open_digital_receiver) {
             startActivity(Intent(this, DigitalReceiveActivity::class.java))
         }
@@ -626,11 +633,41 @@ class MainActivity : Activity() {
         super.onResume()
         orbitOverview?.refreshAlertPermission()
     }
+    // Explicit, on-demand readout only; engine is created lazily on first press.
+    private fun speakStatus() {
+        val engine = tts
+        if (engine == null) {
+            pendingSpeech = true
+            tts = TextToSpeech(this) { code ->
+                main.post {
+                    if (isDestroyed) return@post
+                    val language = if (code == TextToSpeech.SUCCESS)
+                        tts?.setLanguage(resources.configuration.locales[0]) else null
+                    if (language != null && language >= TextToSpeech.LANG_AVAILABLE) {
+                        ttsReady = true
+                        if (pendingSpeech) speakStatus()
+                    } else {
+                        message.setText(R.string.speak_unavailable)
+                        tts?.shutdown(); tts = null
+                    }
+                    pendingSpeech = false
+                }
+            }
+        } else if (ttsReady) {
+            val status = latestStatus?.takeIf { transport.ready }
+            val phrase = if (status == null) getString(R.string.speak_status_disconnected)
+                else getString(R.string.speak_status_summary, status.mode, status.fault, status.az, status.el)
+            if (engine.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "rotor_status") == TextToSpeech.ERROR)
+                message.setText(R.string.speak_unavailable)
+        } else pendingSpeech = true
+    }
     override fun onStop() {
         main.removeCallbacks(poll); main.removeCallbacks(passQuery); cancelDownload()
+        tts?.stop(); pendingSpeech = false
         stopScan(); cancelBond(); transport.disconnect(); super.onStop()
     }
     override fun onDestroy() {
+        tts?.shutdown(); tts = null
         cancelDownload(); downloads.shutdownNow()
         main.removeCallbacksAndMessages(null); unregisterReceiver(bondReceiver); super.onDestroy()
     }

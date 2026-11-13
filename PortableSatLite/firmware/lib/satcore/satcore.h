@@ -47,6 +47,14 @@ static inline Frame frame_from_heading(V3 up, double heading_deg) {
   f.n = add(mul(fh, cos(h)), mul(r, -sin(h))); f.e = add(mul(fh, sin(h)), mul(r, cos(h))); f.u = u; f.valid = true; return f;
 }
 
+static inline Frame orientation_frame(const V3 *up, const V3 *mag, double manual_north, double declination) {
+  const Frame invalid{{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, false};
+  if (up && (!isfinite(norm(*up)) || norm(*up) == 0)) return invalid;
+  if (isfinite(manual_north)) return frame_from_heading(up ? *up : V3{0, 0, -1}, manual_north);
+  if (!isnan(manual_north) || !up || !mag || !isfinite(norm(*mag)) || !isfinite(declination)) return invalid;
+  return frame_from_sensors(*up, *mag, declination);
+}
+
 // Target (true azimuth clockwise from north, elevation) -> rotor axis angles.
 // az_r: clockwise from body x seen from above (0..360). el_r: elevation above the base plane (-90..90).
 static inline void target_to_rotor(const Frame &f, double az_deg, double el_deg, double &az_r, double &el_r) {
@@ -65,6 +73,17 @@ static inline void rotor_to_target(const Frame &f, double az_r, double el_r, dou
   double te = dot(t, f.e), tn = dot(t, f.n), tu = dot(t, f.u);
   az = atan2(te, tn) * R2D; if (az < 0) az += 360.0;
   el = atan2(tu, hypot(te, tn)) * R2D;
+}
+
+// Reject incomplete sweeps before replacing the last hard-iron offset.
+static inline bool mag_hard_iron(V3 mn, V3 mx, V3 &off) {
+  const double lo[3] = {mn.x, mn.y, mn.z}, hi[3] = {mx.x, mx.y, mx.z};
+  for (int i = 0; i < 3; i++) {
+    double span = hi[i] - lo[i];
+    if (!isfinite(span) || span <= 0) return false;
+  }
+  off = {mn.x + (mx.x - mn.x) / 2, mn.y + (mx.y - mn.y) / 2, mn.z + (mx.z - mn.z) / 2};
+  return true;
 }
 
 // Choose the cable-friendly AZ command in [0, az_max] (e.g. 450) closest to the current position.

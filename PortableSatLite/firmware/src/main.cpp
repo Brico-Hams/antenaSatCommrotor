@@ -68,12 +68,15 @@ static bool read_mag(satcore::V3 &m) {
 }
 static void update_orientation() {
   satcore::V3 up, m;
-  if (!read_imu(up)) { if (isnan(north_manual)) return; up = {0, 0, -1}; }   // fixed install without MPU6050: assume a levelled base
-  roll_deg = atan2(up.y, up.z) * satcore::R2D; pitch_deg = atan2(-up.x, hypot(up.y, up.z)) * satcore::R2D;
-  if (!isnan(north_manual)) {
-    frame = satcore::frame_from_heading(up, north_manual);        // manual / sun-aligned north: rotor zero points to this true azimuth
-  } else if (read_mag(m)) frame = satcore::frame_from_sensors(up, m, decl_deg);
-  if (frame.valid) { double a, e; satcore::rotor_to_target(frame, 0, 0, a, e); heading_true = a; }
+  bool have_imu = read_imu(up);
+  bool have_mag = isnan(north_manual) && read_mag(m);
+  frame = satcore::orientation_frame(have_imu ? &up : nullptr, have_mag ? &m : nullptr, north_manual, decl_deg);
+  if (have_imu) {
+    roll_deg = atan2(up.y, up.z) * satcore::R2D;
+    pitch_deg = atan2(-up.x, hypot(up.y, up.z)) * satcore::R2D;
+  }
+  heading_true = NAN;
+  if (frame.valid) { double el; satcore::rotor_to_target(frame, 0, 0, heading_true, el); }
 }
 
 // ---------------- time / GNSS ----------------
@@ -145,7 +148,8 @@ static void home_axis(FastAccelStepper *s, int pin, int dir) {
   s->forceStopAndNewPosition(0);
 }
 static void tracking_step() {
-  if (tracking < 0 || !trk[tracking].loaded || !have_time || !frame.valid) return;
+  if (tracking < 0) return;
+  if (!trk[tracking].loaded || !have_time || !frame.valid) { stop_all(); return; }
   Sample s; if (!trk[tracking].sample(now_unix(), s)) return; sat_az = s.az; sat_el = s.el; rr_now = s.range_rate_kms;
   dop_rx = satcore::doppler_rx(CAT_DL[tracking] * 1e6, s.range_rate_kms); dop_tx = satcore::doppler_tx(CAT_UL[tracking] * 1e6, s.range_rate_kms);
   if (s.el < 0) { return; }                                                 // below the horizon: hold position
@@ -186,7 +190,12 @@ static void api_passes() {
 static void api_cmd() {
   if (!authorized()) return;
   String c = server.uri();
-  if (c == "/api/track") { int i = server.arg("sat").toInt(); if (i >= 0 && i < N_CAT && trk[i].loaded) { tracking = i; send_json("{\"ok\":1}"); } else server.send(400, "text/plain", "no TLE for that satellite"); }
+  if (c == "/api/track") {
+    int i = server.arg("sat").toInt();
+    if (i < 0 || i >= N_CAT || !trk[i].loaded) server.send(400, "text/plain", "no TLE for that satellite");
+    else if (!have_time || !frame.valid) server.send(409, "text/plain", "time and north reference required");
+    else { tracking = i; send_json("{\"ok\":1}"); }
+  }
   else if (c == "/api/stop") { stop_all(); send_json("{\"ok\":1}"); }
   else if (c == "/api/goto") { tracking = -1; move_to_rotor(server.arg("az").toFloat(), server.arg("el").toFloat()); send_json("{\"ok\":1}"); }
   else if (c == "/api/goto_true") { tracking = -1; double a, e; if (!frame.valid) { server.send(409, "text/plain", "north reference missing"); return; } satcore::target_to_rotor(frame, server.arg("az").toFloat(), server.arg("el").toFloat(), a, e); move_to_rotor(satcore::unwrap_az(a, az_now(), AZ_MAX_DEG), e); send_json("{\"ok\":1}"); }
@@ -197,7 +206,17 @@ static void api_cmd() {
   else if (c == "/api/north") { if (server.arg("deg") == "auto") north_manual = NAN; else north_manual = server.arg("deg").toFloat(); prefs.putDouble("north", north_manual); send_json("{\"ok\":1}"); }
   else if (c == "/api/key") { String k = server.arg("key"); if (!from_ap()) server.send(403, "text/plain", "set the key from the SatLite AP"); else if (k.length() < 16) server.send(400, "text/plain", "key: 16 characters or more"); else { api_key = k; prefs.putString("apikey", api_key); send_json("{\"ok\":1}"); } }
   else if (c == "/api/time") { unix_offset = (long)server.arg("unix").toInt() - (long)(millis() / 1000UL); have_time = true; passes_dirty = true; send_json("{\"ok\":1}"); }
-  else if (c == "/api/compass_cal") { if (server.arg("op") == "start") { mag_min = {1e9,1e9,1e9}; mag_max = {-1e9,-1e9,-1e9}; cal_running = true; } else { cal_running = false; mag_off = {(mag_min.x + mag_max.x) / 2, (mag_min.y + mag_max.y) / 2, (mag_min.z + mag_max.z) / 2}; prefs.putBytes("magoff", &mag_off, sizeof(mag_off)); } send_json("{\"ok\":1}"); }
+  else if (c == "/api/compass_cal") {
+    String op = server.arg("op");
+    if (op == "start") { mag_min = {1e9,1e9,1e9}; mag_max = {-1e9,-1e9,-1e9}; cal_running = true; send_json("{\"ok\":1}"); }
+    else if (op == "end" || op == "stop") {
+      satcore::V3 off;
+      if (!cal_running) server.send(409, "text/plain", "no active calibration: start it first");
+      else if (!satcore::mag_hard_iron(mag_min, mag_max, off)) server.send(409, "text/plain", "not enough motion on all 3 axes: keep rotating, then finish again; previous calibration kept");
+      else if (prefs.putBytes("magoff", &off, sizeof(off)) != sizeof(off)) server.send(500, "text/plain", "could not save compass calibration");
+      else { cal_running = false; mag_off = off; send_json("{\"ok\":1}"); }
+    } else server.send(400, "text/plain", "op must be start or end");
+  }
   else if (c == "/api/wifi") { sta_ssid = server.arg("ssid"); sta_pass = server.arg("pass"); prefs.putString("ssid", sta_ssid); prefs.putString("spass", sta_pass); WiFi.begin(sta_ssid.c_str(), sta_pass.c_str()); send_json("{\"ok\":1}"); }
   else if (c == "/api/tle_update") { server.send(200, "text/plain", update_tle_online()); }
   else if (c == "/api/tle_upload") { File f = LittleFS.open("/tle.txt", "w"); f.print(server.arg("plain")); f.close(); load_tles(); send_json("{\"ok\":1}"); }

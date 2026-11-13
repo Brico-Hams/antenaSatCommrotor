@@ -19,6 +19,10 @@
     <string name="token_required">Enter the local token before connecting.</string>
     <string name="connected">Authenticated and versions verified. Connecting does not enable motors.</string>
     <string name="disconnected">Disconnected. Reconnect only by explicit selection. Check the rotor before continuing; disconnection does not replace physical emergency stop.</string>
+    <string name="speak_status">Speak rotor status</string>
+    <string name="speak_status_summary">State: %1$s. Fault: %2$s. Mechanical azimuth: %3$.1f degrees. Elevation: %4$.1f degrees.</string>
+    <string name="speak_status_disconnected">Rotor disconnected. No status available.</string>
+    <string name="speak_unavailable">Text-to-speech is unavailable on this device or language.</string>
     <string name="status">Read status</string>
     <string name="home">Physical homing AZ → EL</string>
     <string name="stop">STOP motors</string>

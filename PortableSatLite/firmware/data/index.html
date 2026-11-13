@@ -21,7 +21,9 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;text-transform:up
 <div class="kv"><b id="tilt">--</b><span data-t="tilt">Inclinación base (roll/pitch)</span></div>
 <div class="kv"><b id="azel">--</b><span data-t="azel">Rotor AZ / EL</span></div>
 <div class="kv"><b id="tgt">--</b><span data-t="tgt">Objetivo AZ / EL</span></div></div>
-<div id="warn" class="warn" style="margin-top:8px"></div></div>
+<div id="warn" class="warn" style="margin-top:8px"></div>
+<button id="speak" class="sec" type="button" hidden></button>
+<p id="speechStatus" role="status" hidden></p></div>
 <div class="card"><h2 data-t="sky">Cielo</h2><canvas id="sky" width="340" height="340"></canvas>
 <div class="grid" style="margin-top:8px"><div class="kv"><b id="dr">--</b><span data-t="dl">RX (bajada) Doppler</span></div><div class="kv"><b id="du">--</b><span data-t="ul">TX (subida) Doppler</span></div></div></div>
 <div class="card"><h2 data-t="passes">Próximos pases (24 h)</h2><table><thead><tr><th>Sat</th><th>AOS</th><th>Max</th><th>Dur</th><th></th></tr></thead><tbody id="pl"></tbody></table><div id="nop" style="color:var(--mut)"></div></div>
@@ -41,12 +43,16 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px;text-transform:up
 <script>
 const T={es:{status:'Estado',gps:'GNSS',head:'Rumbo cero rotor (N verd.)',tilt:'Inclinación base (roll/pitch)',azel:'Rotor AZ / EL',tgt:'Objetivo AZ / EL',sky:'Cielo',dl:'RX (bajada) Doppler',ul:'TX (subida) Doppler',passes:'Próximos pases (24 h)',manual:'Manual',go:'Mover (eje rotor)',gotrue:'Apuntar (az/el reales)',stop:'PARAR',home:'Home',set:'Ajustes',loc:'Posición',save:'Guardar',usegps:'Usar GNSS',decl:'Declinación magnética (° E+)',north:'Norte manual (az verdadero del cero del rotor)',auto:'Auto (brújula)',calc:'Calibrar brújula: iniciar',calcend:'terminar',settime:'Hora del móvil',tleup:'Actualizar TLE (Celestrak/AMSAT/PE0SAT)',tleman:'TLE manual',send:'Enviar',track:'Seguir',tracking:'Siguiendo',nofix:'Sin fijación GNSS: usa posición manual y hora del móvil',notle:'Sin TLE: actualiza o pega TLE',nonorth:'Sin referencia de norte: brújula sin calibrar o norte manual no definido; el seguimiento está inhibido',notime:'Sin hora válida'},
 en:{status:'Status',gps:'GNSS',head:'Rotor zero heading (true N)',tilt:'Base tilt (roll/pitch)',azel:'Rotor AZ / EL',tgt:'Target AZ / EL',sky:'Sky',dl:'RX (downlink) Doppler',ul:'TX (uplink) Doppler',passes:'Next passes (24 h)',manual:'Manual',go:'Move (rotor axes)',gotrue:'Point (true az/el)',stop:'STOP',home:'Home',set:'Settings',loc:'Position',save:'Save',usegps:'Use GNSS',decl:'Magnetic declination (° E+)',north:'Manual north (true az of rotor zero)',auto:'Auto (compass)',calc:'Calibrate compass: start',calcend:'finish',settime:'Phone time',tleup:'Update TLE (Celestrak/AMSAT/PE0SAT)',tleman:'Manual TLE',send:'Send',track:'Track',tracking:'Tracking',nofix:'No GNSS fix: use manual position and phone time',notle:'No TLE: update or paste TLE',nonorth:'No north reference: compass not calibrated or manual north not set; tracking is inhibited',notime:'No valid time'}};
-let L=localStorage.getItem('lang')||'es',S={},P=[];const $=i=>document.getElementById(i);
-const tr=k=>(T[L]||T.es)[k]||k;function applyLang(){document.documentElement.lang=L;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=tr(e.dataset.t));$('lang').textContent=L=='es'?'EN':'ES'}
+let L=localStorage.getItem('lang')||'es',S={},P=[],stateOnline=false;const $=i=>document.getElementById(i);
+const speechText={
+  es:{button:'Escuchar estado del rotor',offline:'Sin estado actual del rotor.',error:'No se pudo reproducir el estado.',axes:(az,el)=>`Azimut mecánico: ${az} grados. Elevación: ${el} grados.`},
+  en:{button:'Speak rotor status',offline:'No current rotor status.',error:'Could not play the rotor status.',axes:(az,el)=>`Mechanical azimuth: ${az} degrees. Elevation: ${el} degrees.`}
+};
+const tr=k=>(T[L]||T.es)[k]||k;function applyLang(){document.documentElement.lang=L;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=tr(e.dataset.t));$('lang').textContent=L=='es'?'EN':'ES';$('speak').textContent=(speechText[L]||speechText.es).button;$('speechStatus').hidden=true}
 $('lang').onclick=()=>{L=L=='es'?'en':'es';try{localStorage.setItem('lang',L)}catch(e){}applyLang();render()};
 const api=(p,q)=>fetch('/api/'+p+(q?'?'+new URLSearchParams(q):''),{cache:'no-store'}).then(r=>r.ok?r.text():r.text().then(t=>{throw new Error(t)}));
 const f1=(x,d=1)=>x==null?'--':Number(x).toFixed(d);const hms=u=>new Date(u*1000).toISOString().substr(11,8);const hm=u=>new Date(u*1000).toISOString().substr(11,5);
-async function poll(){try{S=JSON.parse(await api('state'));render()}catch(e){$('warn').textContent='sin conexión / offline'}setTimeout(poll,1000)}
+async function poll(){try{S=JSON.parse(await api('state'));stateOnline=true;render()}catch(e){stateOnline=false;$('warn').textContent='sin conexión / offline'}setTimeout(poll,1000)}
 async function pollP(){try{P=JSON.parse(await api('passes'));renderP()}catch(e){}setTimeout(pollP,15000)}
 function render(){if(!S.unix)return;$('ssid').textContent=S.ssid||'';$('utc').textContent=hms(S.unix);$('gps').innerHTML=S.gps_fix?`<span class=ok>${S.sats} sat</span>`:'<span class=bad>no fix</span>';
 $('head').textContent=S.heading==null?'--':f1(S.heading)+'°';$('tilt').textContent=f1(S.roll)+'° / '+f1(S.pitch)+'°';$('azel').textContent=f1(S.az)+'° / '+f1(S.el)+'°';$('tgt').textContent=S.tracking>=0?f1(S.tgt_az)+'° / '+f1(S.tgt_el)+'°':'--';
@@ -72,5 +78,25 @@ q('st',()=>api('time',{unix:Math.floor(Date.now()/1000)}));q('sw',()=>api('wifi'
 q('tu',async()=>{$('tlemsg').textContent='...';$('tlemsg').textContent=await api('tle_update')});
 q('tlup',()=>fetch('/api/tle_upload',{method:'POST',body:$('tlet').value}).then(r=>r.text()));
 ['lat','lon','alt','decl'].forEach(k=>$(k).addEventListener('input',()=>$(k).dataset.set='1'));
+if(window.speechSynthesis&&window.SpeechSynthesisUtterance){
+  $('speak').hidden=false;
+  $('speak').onclick=()=>{
+    const labels=speechText[L]||speechText.es;
+    const notice=$('speechStatus');
+    notice.hidden=true;
+    const format=new Intl.NumberFormat(L,{maximumFractionDigits:1});
+    const text=stateOnline&&Number.isFinite(S.az)&&Number.isFinite(S.el)
+      ?labels.axes(format.format(S.az),format.format(S.el)):labels.offline;
+    const utterance=new SpeechSynthesisUtterance(text);
+    utterance.lang=L;
+    utterance.onerror=event=>{
+      if(event.error==='interrupted'||event.error==='canceled')return;
+      notice.hidden=false;
+      notice.textContent=labels.error;
+    };
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  };
+}
 applyLang();poll();pollP();
 </script></body></html>

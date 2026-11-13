@@ -19,6 +19,10 @@
     <string name="token_required">Introduzca el token local antes de conectar.</string>
     <string name="connected">Autenticado y versiones verificadas. Conectar no habilita motores.</string>
     <string name="disconnected">Desconectado. Reconecte solo mediante selección explícita. Consulte el rotor antes de continuar; una desconexión no sustituye a la parada física.</string>
+    <string name="speak_status">Escuchar estado del rotor</string>
+    <string name="speak_status_summary">Estado: %1$s. Fallo: %2$s. Azimut mecánico: %3$.1f grados. Elevación: %4$.1f grados.</string>
+    <string name="speak_status_disconnected">Rotor desconectado. No hay estado disponible.</string>
+    <string name="speak_unavailable">La síntesis de voz no está disponible en este dispositivo o idioma.</string>
     <string name="status">Consultar estado</string>
     <string name="home">Homing físico AZ → EL</string>
     <string name="stop">PARAR motores</string>
