@@ -43,10 +43,11 @@ def serve_json_lines(
             result = adapter.control(
                 operation, data, local_console=local_console
             )
-            response = dict(result)
-        except (json.JSONDecodeError, ValueError) as exc:
-            response = {"ok": False, "data": None, "error": str(exc)}
-        sink.write(json.dumps(response, allow_nan=False, separators=(",", ":")))
+            payload = json.dumps(dict(result), allow_nan=False, separators=(",", ":"))
+        except (ValueError, TypeError, RuntimeError) as exc:
+            # One bad request or reply (NaN, non-mapping result, closed adapter) must not end the server loop.
+            payload = json.dumps({"ok": False, "data": None, "error": str(exc)}, separators=(",", ":"))
+        sink.write(payload)
         sink.write("\n")
         sink.flush()
 
