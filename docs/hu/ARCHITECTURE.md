@@ -455,8 +455,8 @@ alkatrészek nyomon követhetők maradnak.
 - Hiba: a nyilvános `/tmp/rend` fix útvonal versenyhelyzetet tesz lehetővé:
   más felhasználó előre létrehozhatja, és olvashatja/módosíthatja a PNG-ket
   (CWE-377, CWE-379; OWASP A1 Broken Access Control).
-- Változtatás: az `OUT` most `tempfile.gettempdir()/rend-<felhasználó>`,
-  `0o700` móddal létrehozva.
+- Változtatás: az `OUT` most a `tempfile.mkdtemp(prefix="rend-")` privát
+  könyvtára (`0o700` mód, kiszámíthatatlan név, `getpass` nélkül).
 - Funkció nem vész el: a `make_assembly_figs.py` változatlanul importálja és
   használja az `OUT`-ot; csak a köztes könyvtár neve változik. Ellenőrzés:
   `python scripts/make_assembly_figs.py` futtatása (OpenSCAD/xvfb szükséges).

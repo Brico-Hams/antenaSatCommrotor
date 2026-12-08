@@ -415,8 +415,8 @@ carrier, and power while keeping shared components traceable.
 - Flaw: the fixed path `/tmp/rend` in a public directory allows race
   conditions: another user can pre-create it and read/alter the PNGs
   (CWE-377, CWE-379; OWASP A1 Broken Access Control).
-- Change: `OUT` is now `tempfile.gettempdir()/rend-<user>` created with mode
-  `0o700`.
+- Change: `OUT` is now a private directory from `tempfile.mkdtemp(prefix="rend-")`
+  (mode `0o700`, unpredictable name, no `getpass` dependency).
 - No functionality lost: `make_assembly_figs.py` imports and uses `OUT`
   unchanged; only the intermediate directory name differs. Check: run
   `python scripts/make_assembly_figs.py` (needs OpenSCAD/xvfb).

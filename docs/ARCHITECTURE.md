@@ -433,8 +433,8 @@ de CM5/portadora/energia y mantiene piezas compartidas trazables.
 - Fallo: la ruta fija `/tmp/rend` en un directorio publico permite condiciones
   de carrera: otro usuario puede crearla antes y leer/alterar los PNG
   (CWE-377, CWE-379; OWASP A1 Broken Access Control).
-- Cambio: `OUT` pasa a `tempfile.gettempdir()/rend-<usuario>` creado con modo
-  `0o700`.
+- Cambio: `OUT` pasa a ser un directorio privado de `tempfile.mkdtemp(prefix="rend-")`
+  (modo `0o700`, nombre impredecible, sin dependencia de `getpass`).
 - Sin perdida de funcionalidad: `make_assembly_figs.py` importa `OUT` y lo
   sigue usando igual; solo cambia el nombre del directorio intermedio.
   Comprobar: ejecutar `python scripts/make_assembly_figs.py` (requiere OpenSCAD/xvfb).
